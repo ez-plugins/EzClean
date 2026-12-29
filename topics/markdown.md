@@ -3,7 +3,7 @@
 Automated entity sweeps, live countdowns, pay-to-cancel, Discord webhooks, PlaceholderAPI, Spark
 profiling, and async scheduler monitoring for **Paper 26.1+**, Spigot, and Purpur.
 
-**Platform:** Paper 26.1+, Spigot/Bukkit, Purpur | **Java:** 17+ | **Storage:** SQLite (bundled) or MySQL  
+**Platform:** Paper 26.1+, Spigot/Bukkit, Purpur | **Java:** 25+ | **Storage:** SQLite (bundled) or MySQL  
 **Optional:** Vault, WorldGuard, Discord, PlaceholderAPI, Spark, EzCountdown
 
 ---
@@ -314,7 +314,7 @@ inventory-title: "<gold>Death Chest</gold>"
 
 ## Requirements
 
-- Java 17 or newer (matches the Paper 26.1 API baseline).
+- Java 25 or newer (required by Minecraft 26.1 and later).
 - Paper or Purpur 26.1+ server build.
 - SQLite is bundled. No setup needed. Set `storage.type: mysql` in `config.yml` to use MySQL/MariaDB instead.
 - Vault + economy provider (only if you enable pay-to-cancel cleanups).

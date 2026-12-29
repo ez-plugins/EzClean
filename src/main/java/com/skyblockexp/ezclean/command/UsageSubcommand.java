@@ -469,7 +469,8 @@ public class UsageSubcommand implements Subcommand {
             java.lang.reflect.Method getFileMethod = plugin.getClass().getMethod("getFile");
             getFileMethod.setAccessible(true);
             return (java.io.File) getFileMethod.invoke(plugin);
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
+            // LinkageError: the plugin class refers to types of an optional dependency that is absent.
             // Fallback: try to find jar in plugins folder
             java.io.File pluginsDir = new java.io.File("plugins");
             if (pluginsDir.exists() && pluginsDir.isDirectory()) {

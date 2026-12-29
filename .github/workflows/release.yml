@@ -135,7 +135,13 @@ jobs:
           version: "${{ steps.meta.outputs.version }}"
           version-type: release
           files: "target/EzClean-${{ steps.meta.outputs.version }}.jar"
-          game-versions: ">=1.21"
+          # Only versions the release has been run on. plugin.yml's api-version rules out 1.21.x.
+          game-versions: |
+            26.1.1
+            26.1.2
+            26.2
+            26.3
+            26.4.1
           game-versions-filter: release
           loaders: |
             bukkit

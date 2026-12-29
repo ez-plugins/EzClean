@@ -184,6 +184,13 @@ public final class Bootstrap {
     }
 
     private void setupEconomy() {
+        // Vault is optional: its Economy class must not be touched when it is absent.
+        if (plugin.getServer().getPluginManager().getPlugin("Vault") == null) {
+            plugin.getLogger().info("Vault not found. Pay-to-cancel will be disabled.");
+            Registry.setEconomy(null);
+            return;
+        }
+
         RegisteredServiceProvider<Economy> registration = plugin.getServer().getServicesManager()
                 .getRegistration(Economy.class);
         if (registration == null) {

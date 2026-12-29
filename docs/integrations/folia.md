@@ -21,21 +21,13 @@ its scheduling behaviour accordingly.
 
 ## How EzClean handles Folia
 
-### Entity scanning
+### Entity handling
 
-On Folia, `world.getEntities()` must be called from the owning region thread.
-EzClean performs the entity scan synchronously on the global region thread for Folia
-servers, regardless of the `async-removal` setting.
+On Folia, an entity may only be read or changed by the region thread that owns it. EzClean
+lists the loaded entities, then evaluates and removes each one through
+`entity.getScheduler()`. Cleanup totals are reported once every entity has been handled.
 
-### Entity removal
-
-When `performance.async-removal: true` is set on a Folia server, EzClean dispatches
-each `entity.remove()` call to the entity's owning region thread using
-`entity.getScheduler().run()`. This means:
-
-- All removals run **concurrently across region threads** instead of serially on one thread.
-- The global region thread is unblocked almost immediately after the scan completes.
-- Large cleanups (thousands of entities) impose significantly less single-tick overhead.
+Item and XP merging only combines entities owned by the same region.
 
 ### Post-cleanup work
 
@@ -43,18 +35,11 @@ each `entity.remove()` call to the entity's owning region thread using
 executes on the global region thread, which is safe for console commands and server-wide
 broadcasts.
 
-## Recommended configuration for Folia
+## Configuration on Folia
 
-```yaml
-# cleaners/default.yml
-performance:
-  async-removal: true        # dispatches per-entity removal to region threads
-  async-removal-batch-size: 500   # has no effect on Folia (ignored)
-```
-
-{: .tip }
-On Folia, `async-removal-batch-size` is ignored because removals are not batched
-— every entity is dispatched individually to its own region thread.
+No Folia-specific settings are needed. EzClean always evaluates and removes each entity on the
+region thread that owns it, so `performance.async-removal` and `async-removal-batch-size`
+have no effect.
 
 ## Plugin.yml declaration
 

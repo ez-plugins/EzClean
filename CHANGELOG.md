@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.0.2 - 2026-12-29
+
+### Minecraft 26.4.1
+- Added support for Minecraft 26.4.1, including cleanup of the new Frostbite and its Ice Ball.
+- The plugin is now built against the Paper 26.4.1 API.
+- Tested on Paper 26.1.1, 26.1.2, 26.2, 26.3 and 26.4.1, and on Folia 26.1.2 and 26.3. Folia has no 26.4 build yet.
+- Minecraft 1.21.x is not supported: those servers refuse to load the plugin. Earlier 3.0.x releases were listed for it by mistake.
+
+### Bug Fixes
+- Fixed EzClean failing to enable when Vault is not installed.
+- Fixed `/ezclean usage` throwing an error when Vault is not installed.
+- Fixed cleanups removing nothing on Folia, where entities were read from the wrong region thread. Item and XP merging and the pre-clean summary now also run on the owning thread.
+- Fixed cleanups removing nothing on Paper with `performance.async-removal: true`, where entities were scanned off the main thread.
+
 ## 3.0.1 - 2026-05-13
 
 ### Bug Fixes
