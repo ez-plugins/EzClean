@@ -225,12 +225,10 @@ spawn-reasons:
 #       restrict: [SPAWNER, SPAWNER_EGG, BREEDING]
 
 performance:
-  # When true, the behaviour depends on the server platform:
-  #   Paper/Spigot — entity scan runs on a background thread; removal is spread across
-  #                  multiple server ticks (async-removal-batch-size entities/tick).
-  #   Folia        — each entity.remove() is dispatched to the entity's owning region thread,
-  #                  so all removals run concurrently across region threads.
-  # Disabled by default — safe to enable on large servers.
+  # When true, removal is spread across multiple server ticks on Paper/Spigot
+  # (async-removal-batch-size entities per tick). The entity scan always runs on
+  # the main thread. Has no effect on Folia, where every entity is handled by the
+  # region thread that owns it.
   # Toggle live with: /ezclean toggle async-removal [id]
   async-removal: false
   # Number of entities removed per tick when async-removal is true (Paper/Spigot only).

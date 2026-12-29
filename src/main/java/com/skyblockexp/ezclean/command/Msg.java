@@ -22,11 +22,11 @@ import java.util.Map;
 public final class Msg {
 
     /** Dark-aqua bold "[EzClean] " prefix component. */
-    static final Component PREFIX = Component.text()
+    // Not built with Component.text()...build(): that signature differs between Adventure 4 (26.1) and 5 (26.4).
+    static final Component PREFIX = Component.empty()
             .append(Component.text("[", NamedTextColor.DARK_AQUA))
             .append(Component.text("EzClean", NamedTextColor.AQUA, TextDecoration.BOLD))
-            .append(Component.text("] ", NamedTextColor.DARK_AQUA))
-            .build();
+            .append(Component.text("] ", NamedTextColor.DARK_AQUA));
 
     private Msg() {}
 

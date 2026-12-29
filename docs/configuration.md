@@ -213,11 +213,9 @@ Commands run as the console sender on the main thread in the listed order.
 
 ```yaml
 performance:
-  # Paper/Spigot: moves the entity scan off the main thread; spreads removal over
-  # multiple ticks (async-removal-batch-size entities/tick) so the main thread is never
-  # blocked by a large single-tick removal spike.
-  # Folia: dispatches each entity.remove() to the entity's owning region thread via
-  # the entity scheduler, so all removals execute concurrently across region threads.
+  # Paper/Spigot: spreads removal over multiple ticks (async-removal-batch-size
+  # entities/tick) to avoid a large single-tick spike. The scan stays on the main thread.
+  # Folia: no effect; every entity is handled by the region thread that owns it.
   # Toggle live with: /ezclean toggle async-removal
   async-removal: false
   # Number of entities removed per tick when async-removal is true (Paper/Spigot only).

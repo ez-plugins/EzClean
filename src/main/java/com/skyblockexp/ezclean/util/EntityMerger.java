@@ -2,6 +2,7 @@ package com.skyblockexp.ezclean.util;
 
 import com.skyblockexp.ezclean.config.MergeSettings;
 
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -43,10 +44,36 @@ public final class EntityMerger {
      * @return counts of entities removed by merging, keyed by group name
      */
     public Map<String, Integer> merge(World world) {
+        return merge(world.getEntities());
+    }
+
+    /**
+     * Folia variant of {@link #merge(World)}: merges around a single entity, considering only
+     * neighbours owned by the current region. Must be called on the thread that owns the entity.
+     *
+     * @param entity the entity to merge others into
+     * @return counts of entities removed by merging, keyed by group name
+     */
+    public Map<String, Integer> mergeNearby(Entity entity) {
+        boolean mergeable = (entity instanceof Item && settings.isMergeItems())
+                || (entity instanceof ExperienceOrb && settings.isMergeOrbs());
+        if (!mergeable || !entity.isValid()) {
+            return Map.of();
+        }
+        double radius = settings.getRadiusBlocks();
+        List<Entity> entities = new ArrayList<>();
+        entities.add(entity);
+        for (Entity nearby : entity.getNearbyEntities(radius, radius, radius)) {
+            if (Bukkit.isOwnedByCurrentRegion(nearby)) {
+                entities.add(nearby);
+            }
+        }
+        return merge(entities);
+    }
+
+    private Map<String, Integer> merge(List<Entity> entities) {
         Map<String, Integer> counts = new HashMap<>();
         Set<Entity> processed = new HashSet<>();
-
-        List<Entity> entities = world.getEntities();
 
         if (settings.isMergeItems()) {
             int merged = mergeItems(entities, processed);

@@ -10,7 +10,9 @@ import com.skyblockexp.ezclean.integration.WorldGuardCleanupBypass;
 import com.skyblockexp.ezclean.config.CleanupSettings;
 import com.skyblockexp.ezclean.util.ChunkCapTracker;
 import com.skyblockexp.ezclean.util.EntityPileDetector;
+import com.skyblockexp.ezclean.util.FoliaScheduler;
 
+import org.bukkit.Bukkit;
 import org.bukkit.entity.AbstractVillager;
 import org.bukkit.entity.Allay;
 import org.bukkit.entity.Animals;
@@ -205,7 +207,12 @@ public final class RemovalEvaluator {
         }
         Location entityLoc = entity.getLocation();
         double radiusSq = (double) radiusBlocks * radiusBlocks;
+        boolean folia = FoliaScheduler.isFolia();
         for (Player player : players) {
+            // Folia: a player owned by another region cannot be read, and is not nearby.
+            if (folia && !Bukkit.isOwnedByCurrentRegion(player)) {
+                continue;
+            }
             if (player.getLocation().distanceSquared(entityLoc) <= radiusSq) {
                 return true;
             }

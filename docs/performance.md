@@ -15,42 +15,26 @@ server's entity counts justify it.
 1. **Collect phase** — EzClean iterates loaded entities in each enabled world, evaluates each
    against the removal rules, and builds a `List<Entity>` of candidates. No entities are
    removed yet.
-   - *Paper/Spigot with `async-removal: true`*: this phase runs on a background thread so the
-     main thread is never blocked by the scan.
-   - *Folia*: region threading requires the scan to run on the global region thread.
+   - *Paper/Spigot*: the scan runs on the main thread, because Paper does not allow entities
+     to be read from other threads.
+   - *Folia*: each entity is evaluated on the region thread that owns it.
 2. **Remove phase** — behaviour depends on the server platform:
-   - *Paper/Spigot*: entity removal must run on the main thread. Large lists (> 500 entities)
-     are spread across multiple ticks (500 entities/tick) to smooth the spike.
-   - *Folia with `async-removal: true`*: each entity's `remove()` is dispatched to the thread
-     that owns its chunk region via the entity scheduler. All removals execute concurrently
-     across region threads at the next region tick.
-   - *Folia with `async-removal: false`*: entities are removed synchronously on the global
-     region thread.
+   - *Paper/Spigot*: entity removal runs on the main thread. With `async-removal: true`, lists
+     larger than `async-removal-batch-size` (default 500) are spread across multiple ticks.
+   - *Folia*: each entity is removed on its own region thread, right after it is evaluated.
+     The `async-removal` setting has no effect.
 3. **Stats phase** — duration, entity counts, and TPS samples are recorded. The stats file is
    written asynchronously so I/O never blocks the main thread.
 
 ## Async entity removal
 
 By default, all entities are removed in a single tick. On servers with tens of thousands of
-entities scheduled for removal, this can cause a noticeable TPS spike.
+entities scheduled for removal, this can cause a noticeable TPS spike. On **Paper/Spigot**,
+enabling **async removal** spreads the removals over several ticks. The scan and the removals
+still run on the main thread.
 
-Enabling **async removal** improves throughput in a platform-specific way:
-
-| Platform | Collect phase | Remove phase |
-|---|---|---|
-| Paper / Spigot | Runs on a background thread — main thread unblocked during scan | Batched onto the main thread (`async-removal-batch-size` entities/tick) to comply with Bukkit thread rules |
-| Folia | Runs on the global region thread (required by Folia) | Dispatched concurrently to each entity's owning region thread via the entity scheduler |
-
-{: .warning }
-On **Paper/Spigot** the removal phase still runs on the main thread because Bukkit entity
-operations are not thread-safe. The async scan removes the scan cost from the main thread,
-and tick-spreading limits per-tick removal cost to ~500 entities. Do not expect true
-off-thread removal on Paper/Spigot.
-
-{: .note }
-On **Folia** entity removal is genuinely concurrent — each `entity.remove()` is dispatched
-to the region thread that owns that entity's chunk, so hundreds of entities across different
-regions are removed in parallel.
+On **Folia** the setting makes no difference: entities are always handled by the region thread
+that owns them.
 
 ### Enabling async removal
 

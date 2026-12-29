@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 import com.skyblockexp.ezclean.util.ChunkCapTracker;
 import com.skyblockexp.ezclean.util.EntityMerger;
@@ -246,75 +248,14 @@ public final class EntityCleanupScheduler {
                 ? EntityPileDetector.createSummaryTracker(settings.getPileDetectionSettings())
                 : null;
 
-        if (!FoliaScheduler.isFolia() && settings.isAsyncRemoval()) {
-            // Paper/Spigot with async-removal: true — run the entity scan off the main thread,
-            // then dispatch removal batches and finishCleanup back to the main thread.
-            // Folia is excluded: world.getEntities() must be called from the owning region thread.
-            FoliaScheduler.runAsync(plugin, () -> {
-                List<Entity> toRemove = new ArrayList<>();
-                Map<String, Integer> groupCounts = new HashMap<>();
-                Map<String, Integer> worldCounts = new HashMap<>();
-                for (World world : Bukkit.getWorlds()) {
-                    if (!settings.isWorldEnabled(world.getName())) {
-                        continue;
-                    }
-                    if (restrictToWorlds != null && !restrictToWorlds.contains(world.getName().toLowerCase(Locale.ROOT))) {
-                        continue;
-                    }
-                    int worldMin = settings.getWorldMinPlayers(world.getName());
-                    if (worldMin > 0 && world.getPlayers().size() < worldMin) {
-                        continue;
-                    }
-                    if (entityMerger != null) {
-                        Map<String, Integer> mergeCounts = entityMerger.merge(world);
-                        mergeCounts.forEach((k, v) -> groupCounts.merge(k, v, Integer::sum));
-                        int worldMerged = mergeCounts.values().stream().mapToInt(Integer::intValue).sum();
-                        if (worldMerged > 0) {
-                            worldCounts.merge(world.getName(), worldMerged, Integer::sum);
-                        }
-                    }
-                    for (Entity entity : world.getEntities()) {
-                        String removalGroup = removalEvaluator.evaluateRemovalGroup(entity, settings, world.getName(), pileDetector, chunkCapTracker);
-                        if (removalGroup != null) {
-                            toRemove.add(entity);
-                            groupCounts.merge(removalGroup, 1, Integer::sum);
-                            worldCounts.merge(world.getName(), 1, Integer::sum);
-                            if (summaryTracker != null) {
-                                summaryTracker.recordEntity(entity);
-                            }
-                        }
-                    }
-                }
-                // Compute the pre-clean summary while still on the async thread; it is written to
-                // cachedPreCleanSummaries on the main thread to avoid publishing across threads.
-                final PreCleanSummary preSummary = summaryTracker != null
-                        ? new PreCleanSummary(
-                                formatTopWorlds(summaryTracker.getTopWorlds(PRE_CLEAN_SUMMARY_LIMIT)),
-                                formatTopChunks(summaryTracker.getTopChunks(PRE_CLEAN_SUMMARY_LIMIT)))
-                        : null;
-
-                // Hand removal and post-cleanup back to the main thread so that
-                // entity.remove() and finishCleanup always run on the correct thread.
-                FoliaScheduler.runGlobalLater(plugin, () -> {
-                    if (preSummary != null) {
-                        cachedPreCleanSummaries.put(settings.getCleanerId(), preSummary);
-                    }
-                    maybeStartSparkProfiler(settings, toRemove.size());
-                    if (toRemove.size() > settings.getAsyncRemovalBatchSize()) {
-                        scheduleEntityRemovalBatches(toRemove, settings, startNanos, tpsBefore, groupCounts, worldCounts);
-                    } else {
-                        for (Entity entity : toRemove) {
-                            entity.remove();
-                        }
-                        finishCleanup(settings, toRemove.size(), startNanos, tpsBefore, groupCounts, worldCounts);
-                    }
-                }, 1L);
-            });
+        if (FoliaScheduler.isFolia()) {
+            // Folia: entities may only be touched by the region thread that owns them.
+            performFoliaCleanup(settings, restrictToWorlds, pileDetector, chunkCapTracker, entityMerger,
+                    summaryTracker, startNanos, tpsBefore);
             return;
         }
 
-        // Folia (any async-removal setting) or Paper/Spigot with async-removal: false —
-        // keep the existing synchronous scan + removal path unchanged.
+        // Paper/Spigot: the scan must run on the main thread.
         List<Entity> toRemove = new ArrayList<>();
         Map<String, Integer> groupCounts = new HashMap<>();
         Map<String, Integer> worldCounts = new HashMap<>();
@@ -358,29 +299,111 @@ public final class EntityCleanupScheduler {
             cachedPreCleanSummaries.put(settings.getCleanerId(), new PreCleanSummary(topWorlds, topChunks));
         }
 
-        if (FoliaScheduler.isFolia() && settings.isAsyncRemoval()) {
-            // Folia with async-removal: true — dispatch all removals to entity region threads in a
-            // single pass. FoliaScheduler.removeEntity calls entity.getScheduler().run(), which just
-            // registers the task (cheap). The actual entity.remove() executes on each entity's owning
-            // region thread so all removals run concurrently without blocking the global region thread.
-            int total = toRemove.size();
-            maybeStartSparkProfiler(settings, total);
-            for (Entity entity : toRemove) {
-                if (entity.isValid()) {
-                    FoliaScheduler.removeEntity(entity, plugin);
-                }
-            }
-            FoliaScheduler.runGlobalLater(plugin,
-                    () -> finishCleanup(settings, total, startNanos, tpsBefore, groupCounts, worldCounts), 1L);
+        maybeStartSparkProfiler(settings, toRemove.size());
+
+        // With async-removal: true, large removals are spread over several ticks.
+        if (settings.isAsyncRemoval() && toRemove.size() > settings.getAsyncRemovalBatchSize()) {
+            scheduleEntityRemovalBatches(toRemove, settings, startNanos, tpsBefore, groupCounts, worldCounts);
             return;
         }
-
-        // Synchronous removal on main/global thread (all platforms with async-removal: false).
-        maybeStartSparkProfiler(settings, toRemove.size());
         for (Entity entity : toRemove) {
             entity.remove();
         }
         finishCleanup(settings, toRemove.size(), startNanos, tpsBefore, groupCounts, worldCounts);
+    }
+
+    /**
+     * Folia cleanup: each entity is evaluated, and removed, on its own region thread.
+     * The trackers are shared between region threads, so access to them is serialised.
+     * The {@code async-removal} setting makes no difference here.
+     */
+    private void performFoliaCleanup(CleanupSettings settings, @Nullable Set<String> restrictToWorlds,
+            @Nullable EntityPileDetector pileDetector, @Nullable ChunkCapTracker chunkCapTracker,
+            @Nullable EntityMerger entityMerger, @Nullable EntityPileDetector summaryTracker,
+            long startNanos, Double tpsBefore) {
+        List<Entity> entities = new ArrayList<>();
+        for (World world : Bukkit.getWorlds()) {
+            if (!settings.isWorldEnabled(world.getName())) {
+                continue;
+            }
+            if (restrictToWorlds != null && !restrictToWorlds.contains(world.getName().toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            int worldMin = settings.getWorldMinPlayers(world.getName());
+            if (worldMin > 0 && world.getPlayers().size() < worldMin) {
+                continue;
+            }
+            entities.addAll(world.getEntities());
+        }
+
+        Map<String, Integer> groupCounts = new HashMap<>();
+        Map<String, Integer> worldCounts = new HashMap<>();
+        AtomicInteger removed = new AtomicInteger();
+        Object lock = new Object();
+
+        forEachOnOwningThread(entities, entity -> {
+            synchronized (lock) {
+                String worldName = entity.getWorld().getName();
+                if (entityMerger != null) {
+                    Map<String, Integer> mergeCounts = entityMerger.mergeNearby(entity);
+                    mergeCounts.forEach((k, v) -> groupCounts.merge(k, v, Integer::sum));
+                    int merged = mergeCounts.values().stream().mapToInt(Integer::intValue).sum();
+                    if (merged > 0) {
+                        worldCounts.merge(worldName, merged, Integer::sum);
+                    }
+                }
+                String removalGroup = removalEvaluator.evaluateRemovalGroup(
+                        entity, settings, worldName, pileDetector, chunkCapTracker);
+                if (removalGroup == null) {
+                    return;
+                }
+                groupCounts.merge(removalGroup, 1, Integer::sum);
+                worldCounts.merge(worldName, 1, Integer::sum);
+                if (summaryTracker != null) {
+                    summaryTracker.recordEntity(entity);
+                }
+                removed.incrementAndGet();
+                entity.remove();
+            }
+        }, () -> {
+            if (summaryTracker != null) {
+                cachedPreCleanSummaries.put(settings.getCleanerId(), toPreCleanSummary(summaryTracker));
+            }
+            maybeStartSparkProfiler(settings, removed.get());
+            finishCleanup(settings, removed.get(), startNanos, tpsBefore, groupCounts, worldCounts);
+        });
+    }
+
+    /**
+     * Runs {@code action} for each entity on the thread that owns it, then runs {@code whenDone}
+     * on the global region thread. Entities that disappear in the meantime are skipped.
+     */
+    private void forEachOnOwningThread(List<Entity> entities, Consumer<Entity> action, Runnable whenDone) {
+        AtomicInteger pending = new AtomicInteger(entities.size() + 1);
+        Runnable countDown = () -> {
+            if (pending.decrementAndGet() == 0) {
+                FoliaScheduler.runGlobalLater(plugin, whenDone, 1L);
+            }
+        };
+        for (Entity entity : entities) {
+            boolean scheduled = entity.getScheduler().execute(plugin, () -> {
+                try {
+                    action.accept(entity);
+                } finally {
+                    countDown.run();
+                }
+            }, countDown, 1L);
+            if (!scheduled) {
+                countDown.run();
+            }
+        }
+        countDown.run();
+    }
+
+    private PreCleanSummary toPreCleanSummary(EntityPileDetector tracker) {
+        return new PreCleanSummary(
+                formatTopWorlds(tracker.getTopWorlds(PRE_CLEAN_SUMMARY_LIMIT)),
+                formatTopChunks(tracker.getTopChunks(PRE_CLEAN_SUMMARY_LIMIT)));
     }
 
     private void scheduleEntityRemovalBatches(List<Entity> toRemove, CleanupSettings settings,
@@ -495,7 +518,12 @@ public final class EntityCleanupScheduler {
         if (template == null || template.isBlank()) {
             return;
         }
-        PreCleanSummary summary = collectPreCleanSummary(settings);
+        withPreCleanSummary(settings,
+                summary -> broadcastPreClean(settings, template, minutesRemaining, summary));
+    }
+
+    private void broadcastPreClean(CleanupSettings settings, String template, long minutesRemaining,
+            PreCleanSummary summary) {
         List<TagResolver> placeholders = new ArrayList<>();
         Collections.addAll(placeholders, createBroadcastPlaceholders(settings, minutesRemaining, minutesRemaining * 60L));
         placeholders.add(Placeholder.parsed("top_worlds", summary.topWorlds()));
@@ -632,27 +660,36 @@ public final class EntityCleanupScheduler {
         return message;
     }
 
-    private PreCleanSummary collectPreCleanSummary(CleanupSettings settings) {
+    private void withPreCleanSummary(CleanupSettings settings, Consumer<PreCleanSummary> consumer) {
         // Prefer data cached from the most recent cleanup run — avoids a second full entity scan.
         PreCleanSummary cached = cachedPreCleanSummaries.get(settings.getCleanerId());
         if (cached != null) {
-            return cached;
+            consumer.accept(cached);
+            return;
         }
         // Fallback: first-run scan (no prior cleanup has been recorded yet for this profile).
         EntityPileDetector pileDetector = EntityPileDetector.createSummaryTracker(settings.getPileDetectionSettings());
+        List<Entity> entities = new ArrayList<>();
         for (World world : Bukkit.getWorlds()) {
-            if (!settings.isWorldEnabled(world.getName())) {
-                continue;
+            if (settings.isWorldEnabled(world.getName())) {
+                entities.addAll(world.getEntities());
             }
-            for (Entity entity : world.getEntities()) {
-                if (removalEvaluator.evaluateRemovalGroup(entity, settings, world.getName(), pileDetector) != null) {
+        }
+        Consumer<Entity> record = entity -> {
+            synchronized (pileDetector) {
+                String worldName = entity.getWorld().getName();
+                if (removalEvaluator.evaluateRemovalGroup(entity, settings, worldName, pileDetector) != null) {
                     pileDetector.recordEntity(entity);
                 }
             }
+        };
+        Runnable deliver = () -> consumer.accept(toPreCleanSummary(pileDetector));
+        if (FoliaScheduler.isFolia()) {
+            forEachOnOwningThread(entities, record, deliver);
+        } else {
+            entities.forEach(record);
+            deliver.run();
         }
-        String topWorlds = formatTopWorlds(pileDetector.getTopWorlds(PRE_CLEAN_SUMMARY_LIMIT));
-        String topChunks = formatTopChunks(pileDetector.getTopChunks(PRE_CLEAN_SUMMARY_LIMIT));
-        return new PreCleanSummary(topWorlds, topChunks);
     }
 
     private static String formatTopWorlds(List<EntityPileDetector.WorldCount> worlds) {

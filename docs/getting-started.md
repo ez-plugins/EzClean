@@ -11,7 +11,7 @@ description: Install EzClean and run your first cleanup in under five minutes.
 | Requirement | Version |
 |---|---|
 | Java | 25+ |
-| Paper (or fork) | 1.21.4+ |
+| Paper (or fork) | 26.1.1+ |
 | Vault (optional) | Any |
 | WorldGuard (optional) | 7.x |
 
