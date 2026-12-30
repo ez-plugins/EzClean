@@ -283,3 +283,6 @@ inventory-title: "<gold>Death Chest</gold>"
 
 [CENTER][SIZE=4][B]Ready for spotless worlds?[/B]
 Install EzClean today and let automated cleaners do the grunt work while staff focus on players![/SIZE][/CENTER]
+
+[CENTER][URL='https://discord.gg/yWP95XfmBS'][IMG]https://raw.githubusercontent.com/ez-plugins/EzClean/main/topics/images/discord-pings-button.png[/IMG][/URL][/CENTER]
+Only want EzClean release news? Join the Discord and pick the EzClean role under Channels & Roles. Releases ping that role instead of everyone.

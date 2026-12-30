@@ -334,3 +334,7 @@ inventory-title: "<gold>Death Chest</gold>"
 Install EzClean today and let automated cleaners do the grunt work while staff focus on players!
 
 [![Try the other Minecraft plugins in the EzPlugins series](https://i.ibb.co/PzfjNjh0/ezplugins-try-other-plugins.png)](https://modrinth.com/collection/Q98Ov6dA)
+
+[![Get EzClean release pings on Discord](https://raw.githubusercontent.com/ez-plugins/EzClean/main/topics/images/discord-pings-button.png)](https://discord.gg/yWP95XfmBS)
+
+Only want EzClean release news? Join the Discord and pick the EzClean role under Channels & Roles. Releases ping that role instead of everyone.
